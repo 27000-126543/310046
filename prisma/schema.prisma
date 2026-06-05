@@ -1,0 +1,311 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(uuid())
+  phone           String   @unique
+  email           String?  @unique
+  name            String?
+  passwordHash    String
+  role            String   @default("USER")
+  isVerified      Boolean  @default(false)
+  idCard          String?
+  riskLevel       String   @default("LOW")
+  totalPurchases  Int      @default(0)
+  refundCount     Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  tickets         Ticket[]
+  orders          Order[]
+  transfersFrom   Transfer[] @relation("TransferFrom")
+  transfersTo     Transfer[] @relation("TransferTo")
+  notifications   Notification[]
+  complaints      Complaint[]
+  ownedVenues     Venue[]    @relation("VenueOwner")
+  organizedEvents Event[]    @relation("EventOrganizer")
+}
+
+model Venue {
+  id               String         @id @default(uuid())
+  name             String
+  address          String
+  capacity         Int
+  zoneCount        Int
+  avgAttendanceRate Float @default(0.85)
+  venueOwnerId     String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  zones            Zone[]
+  entrances        Entrance[]
+  events           Event[]
+  owner            User?         @relation("VenueOwner", fields: [venueOwnerId], references: [id])
+  settlements      Settlement[]
+}
+
+model Zone {
+  id               String   @id @default(uuid())
+  venueId          String
+  name             String
+  capacity         Int
+  basePrice        Float
+  nearestEntrance  String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  venue            Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  seatMaps         SeatMap[]
+  tickets          Ticket[]
+  ticketTypeConfigs TicketTypeConfig[]
+  settlementDetails SettlementDetail[]
+  @@index([venueId])
+}
+
+model SeatMap {
+  id         String   @id @default(uuid())
+  zoneId     String
+  row        String
+  seatNumber String
+  isAvailable Boolean @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  zone       Zone     @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  ticket     Ticket?
+  @@unique([zoneId, row, seatNumber])
+}
+
+model Entrance {
+  id             String         @id @default(uuid())
+  venueId        String
+  name           String
+  status         String @default("OPEN")
+  maxFlowRate    Int            @default(100)
+  currentFlow    Int            @default(0)
+  isBackup       Boolean        @default(false)
+  servingZones   String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  venue          Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  flowRecords    FlowRecord[]
+}
+
+model Event {
+  id                      String    @id @default(uuid())
+  name                    String
+  description             String?
+  venueId                 String
+  organizerId             String
+  startTime               DateTime
+  endTime                 DateTime
+  status                  String    @default("DRAFT")
+  basePrice               Float
+  recommendedPricing      String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  venue                   Venue     @relation(fields: [venueId], references: [id])
+  organizer               User      @relation("EventOrganizer", fields: [organizerId], references: [id])
+  ticketTypes             TicketTypeConfig[]
+  tickets                 Ticket[]
+  orders                  Order[]
+  settlements             Settlement[]
+  flowRecords             FlowRecord[]
+  complaints              Complaint[]
+  comboPackages           ComboPackageEvent[]
+  @@index([venueId])
+  @@index([organizerId])
+}
+
+model TicketTypeConfig {
+  id              String     @id @default(uuid())
+  eventId         String
+  type            String
+  name            String
+  price           Float
+  quantity        Int
+  soldCount       Int        @default(0)
+  startTime       DateTime?
+  endTime         DateTime?
+  zoneId          String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  event           Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  zone            Zone?      @relation(fields: [zoneId], references: [id])
+  tickets         Ticket[]
+  settlementDetails SettlementDetail[]
+}
+
+model Ticket {
+  id              String       @id @default(uuid())
+  eventId         String
+  ticketTypeId    String
+  userId          String?
+  seatMapId       String?      @unique
+  zoneId          String
+  price           Float
+  status          String       @default("AVAILABLE")
+  qrCode          String?
+  assignedEntrance String?
+  transferCount   Int          @default(0)
+  maxTransfers    Int          @default(3)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  event           Event        @relation(fields: [eventId], references: [id])
+  ticketType      TicketTypeConfig @relation(fields: [ticketTypeId], references: [id], onDelete: Cascade)
+  user            User?        @relation(fields: [userId], references: [id])
+  seatMap         SeatMap?     @relation(fields: [seatMapId], references: [id])
+  zone            Zone         @relation(fields: [zoneId], references: [id])
+  orderItem       OrderItem?
+  transfers       Transfer[]
+  usedAt          DateTime?
+}
+
+model Order {
+  id            String       @id @default(uuid())
+  userId        String
+  eventId       String?
+  totalAmount   Float
+  status        String       @default("PENDING")
+  isCombo       Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  user          User         @relation(fields: [userId], references: [id])
+  event         Event?       @relation(fields: [eventId], references: [id])
+  items         OrderItem[]
+  payment       Payment?
+  comboPackage  ComboPackage?
+  complaints    Complaint[]
+}
+
+model OrderItem {
+  id        String   @id @default(uuid())
+  orderId   String
+  ticketId  String   @unique
+  price     Float
+  createdAt DateTime @default(now())
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ticket    Ticket   @relation(fields: [ticketId], references: [id])
+}
+
+model Payment {
+  id            String   @id @default(uuid())
+  orderId       String   @unique
+  amount        Float
+  method        String
+  transactionId String?
+  status        String   @default("PENDING")
+  paidAt        DateTime?
+  createdAt     DateTime @default(now())
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model Transfer {
+  id            String         @id @default(uuid())
+  ticketId      String
+  fromUserId    String
+  toUserId      String
+  status        String @default("PENDING")
+  transferTime  DateTime?
+  createdAt     DateTime       @default(now())
+  ticket        Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  fromUser      User           @relation("TransferFrom", fields: [fromUserId], references: [id])
+  toUser        User           @relation("TransferTo", fields: [toUserId], references: [id])
+}
+
+model FlowRecord {
+  id           String   @id @default(uuid())
+  eventId      String
+  entranceId   String?
+  entranceName String?
+  peopleCount  Int      @default(0)
+  isLimited    Boolean  @default(false)
+  limitedAt    DateTime?
+  resumedAt    DateTime?
+  recordedAt   DateTime @default(now())
+  event        Event    @relation(fields: [eventId], references: [id])
+  entrance     Entrance? @relation(fields: [entranceId], references: [id])
+}
+
+model Settlement {
+  id               String           @id @default(uuid())
+  eventId          String
+  venueId          String
+  totalRevenue     Float
+  venueShare       Float
+  organizerShare   Float
+  platformShare    Float
+  venuePercentage  Float
+  organizerPercentage Float
+  platformPercentage Float
+  status           String @default("PENDING")
+  settledAt        DateTime?
+  createdAt        DateTime       @default(now())
+  event            Event          @relation(fields: [eventId], references: [id])
+  venue            Venue          @relation(fields: [venueId], references: [id])
+  details          SettlementDetail[]
+}
+
+model SettlementDetail {
+  id             String  @id @default(uuid())
+  settlementId   String
+  ticketTypeId   String?
+  zoneId         String?
+  ticketCount    Int
+  revenue        Float
+  venueAmount    Float
+  organizerAmount Float
+  platformAmount Float
+  createdAt      DateTime @default(now())
+  settlement     Settlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  ticketType     TicketTypeConfig? @relation(fields: [ticketTypeId], references: [id])
+  zone           Zone? @relation(fields: [zoneId], references: [id])
+}
+
+model ComboPackage {
+  id              String   @id @default(uuid())
+  name            String
+  description     String?
+  discountPercent Float    @default(0)
+  orderId         String   @unique
+  createdAt       DateTime @default(now())
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events          ComboPackageEvent[]
+}
+
+model ComboPackageEvent {
+  id              String   @id @default(uuid())
+  comboPackageId  String
+  eventId         String
+  createdAt       DateTime @default(now())
+  comboPackage    ComboPackage @relation(fields: [comboPackageId], references: [id], onDelete: Cascade)
+  event           Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  @@unique([comboPackageId, eventId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  title     String
+  content   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Complaint {
+  id          String   @id @default(uuid())
+  userId      String
+  eventId     String?
+  orderId     String?
+  type        String
+  description String
+  status      String   @default("PENDING")
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id])
+  event       Event?   @relation(fields: [eventId], references: [id])
+  order       Order?   @relation(fields: [orderId], references: [id])
+}
